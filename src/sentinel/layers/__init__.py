@@ -14,7 +14,12 @@ from sentinel.layers.context_isolator import isolate_context
 from sentinel.layers.output_validator import validate_output
 from sentinel.layers.audit_logger import log_audit_event, AuditEvent
 from sentinel.layers.agent_identity import enforce_agent_identity
-from sentinel.layers.human_gate import check_human_gate, verify_and_approve_token
+from sentinel.layers.human_gate import (
+    check_human_gate,
+    compute_action_digest,
+    consume_approval_token,
+    verify_and_approve_token,
+)
 from sentinel.layers.threat_monitor import monitor_threats
 
 __all__ = [
@@ -31,6 +36,8 @@ __all__ = [
     "AuditEvent",
     "enforce_agent_identity",
     "check_human_gate",
+    "compute_action_digest",
+    "consume_approval_token",
     "verify_and_approve_token",
     "monitor_threats",
 ]

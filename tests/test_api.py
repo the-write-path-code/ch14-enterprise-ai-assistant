@@ -267,18 +267,27 @@ async def test_admin_operation_endpoints(
     assert "events" in audit_data
 
     # 3. Verify POST /admin/approve/{token}
-    # Manually store a pending token in fake Redis
-    token = "test_gated_token_123"
-    redis_key = f"human_gate:token:{token}"
-    token_payload = {
-        "user_id": "standarduser",
-        "action_category": "data_deletion",
-        "status": "pending",
-        "created_at": "2026-05-28T13:30:00Z",
-    }
-    await mock_redis.setex(redis_key, 3600, json.dumps(token_payload))
+    from sentinel.layers.human_gate import check_human_gate
 
-    # Approve the action
+    gate_res = await check_human_gate(
+        action_category="data_deletion",
+        user_id="standarduser",
+        redis_conn=mock_redis,
+        settings=test_settings,
+        action_payload={"document_id": "doc_42"},
+    )
+    token = gate_res.details["approval_token"]
+    redis_key = f"human_gate:token:{token}"
+
+    # Unsigned token is rejected with 400
+    r_bad_tok = await async_client.post(
+        "/admin/approve/unsigned_token_123",
+        json={"decision": "approve"},
+        headers=headers,
+    )
+    assert r_bad_tok.status_code == 400
+
+    # Approve the signed action token
     r_app = await async_client.post(
         f"/admin/approve/{token}",
         json={"decision": "approve"},
@@ -290,5 +299,5 @@ async def test_admin_operation_endpoints(
     assert app_data["token"] == token
     assert app_data["action"] == "data_deletion"
 
-    # Confirm key is deleted
+    # Confirm key is atomically deleted via GETDEL
     assert await mock_redis.exists(redis_key) == 0

@@ -20,7 +20,7 @@ from sentinel.auth.middleware import get_current_user
 from sentinel.auth.routes import MOCK_USER_DB
 from sentinel.config import Settings
 from sentinel.dependencies import get_redis, get_settings
-from sentinel.layers.human_gate import verify_and_approve_token
+from sentinel.layers.human_gate import consume_approval_token
 from sentinel.models.responses import ApprovalResponse
 
 logger = structlog.get_logger(__name__)
@@ -101,6 +101,7 @@ async def approve_gated_action(
     body: ApprovalRequest,
     current_user: dict = Depends(get_current_user),
     redis: aioredis.Redis = Depends(get_redis),
+    settings: Settings = Depends(get_settings),
 ) -> ApprovalResponse:
     """
     Approve or reject a pending gated action.
@@ -118,30 +119,37 @@ async def approve_gated_action(
             detail="Forbidden: Admin privileges required to approve gated actions.",
         )
 
-    # 2. Look up token in Redis
     key = f"human_gate:token:{token}"
-    token_val = await redis.get(key)
-    if not token_val:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Approval token not found or expired.",
-        )
-
-    payload = json.loads(token_val)
-    action_category = payload.get("action_category", "unknown")
 
     if body.decision == "approve":
-        # Consume the token via approval layer logic
-        success = await verify_and_approve_token(token, redis)
-        if not success:
+        if "." not in token:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Token verification failed (already consumed or expired).",
+                detail="Malformed or unsigned approval token.",
             )
+        if not await redis.exists(key):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Approval token not found or expired.",
+            )
+        payload = await consume_approval_token(token, redis, settings=settings)
+        if payload is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Token verification failed (invalid signature, already consumed, or expired).",
+            )
+        action_category = str(payload.get("action_category", "unknown"))
         status_str = "approved"
     else:
-        # Rejected: delete token key from Redis
-        await redis.delete(key)
+        # Rejected: atomically remove token key from Redis via GETDEL
+        token_val = await redis.getdel(key)
+        if not token_val:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Approval token not found or expired.",
+            )
+        payload = json.loads(token_val)
+        action_category = str(payload.get("action_category", "unknown"))
         status_str = "rejected"
         logger.info(
             "human_gate_action_rejected",

@@ -97,6 +97,13 @@ class Settings(BaseSettings):
             "with a loud warning. Suitable for local dev only."
         ),
     )
+    HUMAN_GATE_HMAC_SECRET: str = Field(
+        default="",
+        description=(
+            "HMAC-SHA256 secret for signing Layer 11 approval tokens. If empty in local "
+            "development, a domain-separated key is derived from JWT_SECRET_KEY."
+        ),
+    )
 
     # ------------------------------------------------------------------ #
     # Deployment — environment-specific, typically from .env

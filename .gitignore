@@ -14,9 +14,6 @@ build/
 venv/
 env/
 
-# uv
-uv.lock
-
 # Environment — NEVER commit real credentials
 .env
 .env.local

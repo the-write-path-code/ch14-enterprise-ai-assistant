@@ -370,6 +370,11 @@ class SecurityPipeline:
                 user_id=user_id,
                 redis_conn=self.redis,
                 settings=self.settings,
+                action_payload={
+                    "session_id": session_id,
+                    "request_sha256": hashlib.sha256(restructured_text.encode("utf-8")).hexdigest(),
+                    "response_sha256": hashlib.sha256(response_text.encode("utf-8")).hexdigest(),
+                },
             )
             layers_fired.append(gate_res.layer_name)
             current_layer_results.append(gate_res)
